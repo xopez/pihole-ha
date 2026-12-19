@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # ============================================================
-# Pi-hole / Unbound Health Check
+# Pi-hole / dnscrypt-proxy Health Check for Keepalived
 #
 # Exit 0 = healthy
 # Exit 1 = unhealthy
@@ -14,7 +14,9 @@ LOCAL_IPV4="127.0.0.1"
 LOCAL_IPV6="::1"
 
 PIHOLE_DNS_PORT="53"
-UNBOUND_DNS_PORT="5335"
+DNSCRYPT_DNS_PORT="5053"
+
+DNSCRYPT_SOCKET="dnscrypt-proxy.socket"
 
 DNS_TEST_DOMAIN="dns-test.moserlab.de"
 
@@ -36,20 +38,20 @@ if ! systemctl is-active --quiet pihole-FTL; then
 fi
 
 # ------------------------------------------------------------
-# 3. Unbound must be running
+# 3. dnscrypt-proxy systemd socket must be active
 # ------------------------------------------------------------
-if ! systemctl is-active --quiet unbound; then
+if ! systemctl is-active --quiet "$DNSCRYPT_SOCKET"; then
     exit 1
 fi
 
 # ------------------------------------------------------------
-# 4. Unbound IPv4 DNS must be working
+# 4. dnscrypt-proxy IPv4 DNS must be working
 # ------------------------------------------------------------
 if ! /usr/bin/dig \
     +time=1 \
     +tries=1 \
     @"${LOCAL_IPV4}" \
-    -p "${UNBOUND_DNS_PORT}" \
+    -p "${DNSCRYPT_DNS_PORT}" \
     "${DNS_TEST_DOMAIN}" \
     A \
     >/dev/null 2>&1
