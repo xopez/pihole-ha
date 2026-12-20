@@ -7,6 +7,11 @@
 # Exit 1 = unhealthy
 # ============================================================
 
+echo "============================================================"
+echo "Starting Pi-hole / dnscrypt-proxy health check"
+echo "Date: $(date)"
+echo "============================================================"
+
 # ------------------------------------------------------------
 # Configuration
 # ------------------------------------------------------------
@@ -23,74 +28,133 @@ DNS_TEST_DOMAIN="dns-test.moserlab.de"
 # ------------------------------------------------------------
 # 1. Active network interface must be UP
 # ------------------------------------------------------------
+echo
+echo "[CHECK 1] Checking active network interface..."
+
 INTERFACE="$(ip route show default | awk 'NR == 1 {print $5}')"
 
-if [[ -z "$INTERFACE" ]] || \
-   ! ip link show "$INTERFACE" | grep -q "state UP"; then
+echo "Detected interface: ${INTERFACE:-NONE}"
+
+if [[ -z "$INTERFACE" ]]; then
+    echo "[FAIL] No default network interface found"
     exit 1
 fi
+
+if ! ip link show "$INTERFACE" | grep -q "state UP"; then
+    echo "[FAIL] Interface $INTERFACE is not UP"
+    exit 1
+fi
+
+echo "[OK] Interface $INTERFACE is UP"
 
 # ------------------------------------------------------------
 # 2. Pi-hole FTL must be running
 # ------------------------------------------------------------
+echo
+echo "[CHECK 2] Checking Pi-hole FTL service..."
+
 if ! systemctl is-active --quiet pihole-FTL; then
+    echo "[FAIL] pihole-FTL is not active"
+    systemctl status pihole-FTL --no-pager
     exit 1
 fi
+
+echo "[OK] pihole-FTL is active"
 
 # ------------------------------------------------------------
 # 3. dnscrypt-proxy systemd socket must be active
 # ------------------------------------------------------------
+echo
+echo "[CHECK 3] Checking dnscrypt-proxy socket..."
+
 if ! systemctl is-active --quiet "$DNSCRYPT_SOCKET"; then
+    echo "[FAIL] $DNSCRYPT_SOCKET is not active"
+    systemctl status "$DNSCRYPT_SOCKET" --no-pager
     exit 1
 fi
+
+echo "[OK] $DNSCRYPT_SOCKET is active"
 
 # ------------------------------------------------------------
 # 4. dnscrypt-proxy IPv4 DNS must be working
 # ------------------------------------------------------------
-if ! /usr/bin/dig \
-    +time=1 \
-    +tries=1 \
-    @"${LOCAL_IPV4}" \
-    -p "${DNSCRYPT_DNS_PORT}" \
-    "${DNS_TEST_DOMAIN}" \
-    A \
+echo
+echo "[CHECK 4] Testing dnscrypt-proxy IPv4 DNS..."
+echo "Server: ${LOCAL_IPV4}:${DNSCRYPT_DNS_PORT}"
+echo "Domain: ${DNS_TEST_DOMAIN} (A)"
+
+if ! /usr/bin/dig 
+    +time=1 
+    +tries=1 
+    @"${LOCAL_IPV4}" 
+    -p "${DNSCRYPT_DNS_PORT}" 
+    "${DNS_TEST_DOMAIN}" 
+    A 
     >/dev/null 2>&1
 then
+    echo "[FAIL] dnscrypt-proxy IPv4 DNS query failed"
+    /usr/bin/dig +time=1 +tries=1 @"${LOCAL_IPV4}" -p "${DNSCRYPT_DNS_PORT}" "${DNS_TEST_DOMAIN}" A
     exit 1
 fi
+
+echo "[OK] dnscrypt-proxy IPv4 DNS is working"
 
 # ------------------------------------------------------------
 # 5. Pi-hole IPv4 DNS must be working
 # ------------------------------------------------------------
-if ! /usr/bin/dig \
-    +time=1 \
-    +tries=1 \
-    @"${LOCAL_IPV4}" \
-    -p "${PIHOLE_DNS_PORT}" \
-    "${DNS_TEST_DOMAIN}" \
-    A \
+echo
+echo "[CHECK 5] Testing Pi-hole IPv4 DNS..."
+echo "Server: ${LOCAL_IPV4}:${PIHOLE_DNS_PORT}"
+echo "Domain: ${DNS_TEST_DOMAIN} (A)"
+
+if ! /usr/bin/dig 
+    +time=1 
+    +tries=1 
+    @"${LOCAL_IPV4}" 
+    -p "${PIHOLE_DNS_PORT}" 
+    "${DNS_TEST_DOMAIN}" 
+    A 
     >/dev/null 2>&1
 then
+    echo "[FAIL] Pi-hole IPv4 DNS query failed"
+    /usr/bin/dig +time=1 +tries=1 @"${LOCAL_IPV4}" -p "${PIHOLE_DNS_PORT}" "${DNS_TEST_DOMAIN}" A
     exit 1
 fi
+
+echo "[OK] Pi-hole IPv4 DNS is working"
 
 # ------------------------------------------------------------
 # 6. Pi-hole IPv6 DNS must be working
 # ------------------------------------------------------------
-if ! /usr/bin/dig \
-    +time=1 \
-    +tries=1 \
-    @"${LOCAL_IPV6}" \
-    -p "${PIHOLE_DNS_PORT}" \
-    "${DNS_TEST_DOMAIN}" \
-    AAAA \
+echo
+echo "[CHECK 6] Testing Pi-hole IPv6 DNS..."
+echo "Server: [${LOCAL_IPV6}]:${PIHOLE_DNS_PORT}"
+echo "Domain: ${DNS_TEST_DOMAIN} (AAAA)"
+
+if ! /usr/bin/dig 
+    +time=1 
+    +tries=1 
+    @"${LOCAL_IPV6}" 
+    -p "${PIHOLE_DNS_PORT}" 
+    "${DNS_TEST_DOMAIN}" 
+    AAAA 
     >/dev/null 2>&1
 then
+    echo "[FAIL] Pi-hole IPv6 DNS query failed"
+    /usr/bin/dig +time=1 +tries=1 @"${LOCAL_IPV6}" -p "${PIHOLE_DNS_PORT}" "${DNS_TEST_DOMAIN}" AAAA
     exit 1
 fi
+
+echo "[OK] Pi-hole IPv6 DNS is working"
 
 # ============================================================
 # All checks passed
 # ============================================================
+
+echo
+echo "============================================================"
+echo "[SUCCESS] All health checks passed"
+echo "Pi-hole / dnscrypt-proxy is HEALTHY"
+echo "============================================================"
 
 exit 0
