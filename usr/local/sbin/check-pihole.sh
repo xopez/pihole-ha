@@ -10,6 +10,8 @@
 # sudo bash -x /usr/local/sbin/check-pihole.sh
 # ============================================================
 
+set -u
+
 echo
 echo "============================================================"
 echo " Pi-hole / dnscrypt-proxy Health Check"
@@ -31,6 +33,53 @@ DNSCRYPT_SOCKET="dnscrypt-proxy.socket"
 
 DNS_TEST_DOMAIN="dns-test.moserlab.de"
 
+DIG="/usr/bin/dig"
+
+# ------------------------------------------------------------
+# Helper function: DNS query
+# ------------------------------------------------------------
+
+check_dns() {
+
+    local SERVER="$1"
+    local PORT="$2"
+    local DOMAIN="$3"
+    local RECORD="$4"
+    local DESCRIPTION="$5"
+
+    echo
+    echo "[CHECK] ${DESCRIPTION}"
+    echo "Server: ${SERVER}:${PORT}"
+    echo "Domain: ${DOMAIN} (${RECORD})"
+
+    local OUTPUT
+
+    OUTPUT=$("$DIG" \
+        +time=2 \
+        +tries=1 \
+        +short \
+        @"${SERVER}" \
+        -p "${PORT}" \
+        "${DOMAIN}" \
+        "${RECORD}" 2>&1)
+
+    local RESULT=$?
+
+    if [[ ${RESULT} -ne 0 ]] || [[ -z "${OUTPUT}" ]]; then
+
+        echo "[FAIL] ${DESCRIPTION} failed"
+        echo "[DEBUG] dig output:"
+        echo "${OUTPUT}"
+
+        return 1
+    fi
+
+    echo "[OK] ${DESCRIPTION} is working"
+    echo "Response: ${OUTPUT}"
+
+    return 0
+}
+
 # ------------------------------------------------------------
 # 1. Active network interface must be UP
 # ------------------------------------------------------------
@@ -42,18 +91,18 @@ INTERFACE="$(ip route show default | awk 'NR == 1 {print $5}')"
 
 echo "Detected interface: ${INTERFACE:-NONE}"
 
-if [[ -z "$INTERFACE" ]]; then
+if [[ -z "${INTERFACE}" ]]; then
     echo "[FAIL] No default network interface found"
     exit 1
 fi
 
-if ! ip link show "$INTERFACE" | grep -q "state UP"; then
-    echo "[FAIL] Interface $INTERFACE is not UP"
-    ip link show "$INTERFACE"
+if ! ip link show "${INTERFACE}" | grep -q "state UP"; then
+    echo "[FAIL] Interface ${INTERFACE} is not UP"
+    ip link show "${INTERFACE}"
     exit 1
 fi
 
-echo "[OK] Interface $INTERFACE is UP"
+echo "[OK] Interface ${INTERFACE} is UP"
 
 # ------------------------------------------------------------
 # 2. Pi-hole FTL must be running
@@ -77,13 +126,13 @@ echo "[OK] pihole-FTL is active"
 echo
 echo "[CHECK 3] Checking dnscrypt-proxy socket..."
 
-if ! systemctl is-active --quiet "$DNSCRYPT_SOCKET"; then
-    echo "[FAIL] $DNSCRYPT_SOCKET is not active"
-    systemctl status "$DNSCRYPT_SOCKET" --no-pager
+if ! systemctl is-active --quiet "${DNSCRYPT_SOCKET}"; then
+    echo "[FAIL] ${DNSCRYPT_SOCKET} is not active"
+    systemctl status "${DNSCRYPT_SOCKET}" --no-pager
     exit 1
 fi
 
-echo "[OK] $DNSCRYPT_SOCKET is active"
+echo "[OK] ${DNSCRYPT_SOCKET} is active"
 
 # ------------------------------------------------------------
 # 4. dnscrypt-proxy IPv4 DNS must be working
@@ -91,33 +140,16 @@ echo "[OK] $DNSCRYPT_SOCKET is active"
 
 echo
 echo "[CHECK 4] Testing dnscrypt-proxy IPv4 DNS..."
-echo "Server: ${LOCAL_IPV4}:${DNSCRYPT_DNS_PORT}"
-echo "Domain: ${DNS_TEST_DOMAIN} (A)"
 
-if ! /usr/bin/dig 
-    +time=1 
-    +tries=1 
-    @"${LOCAL_IPV4}" 
-    -p "${DNSCRYPT_DNS_PORT}" 
-    "${DNS_TEST_DOMAIN}" 
-    A 
-    >/dev/null 2>&1
-then
-    echo "[FAIL] dnscrypt-proxy IPv4 DNS query failed"
-    echo "[DEBUG] Running dig again with visible output..."
-
-    /usr/bin/dig \
-        +time=1 \
-        +tries=1 \
-        @"${LOCAL_IPV4}" \
-        -p "${DNSCRYPT_DNS_PORT}" \
-        "${DNS_TEST_DOMAIN}" \
-        A
+if ! check_dns \
+    "${LOCAL_IPV4}" \
+    "${DNSCRYPT_DNS_PORT}" \
+    "${DNS_TEST_DOMAIN}" \
+    "A" \
+    "dnscrypt-proxy IPv4 DNS"; then
 
     exit 1
 fi
-
-echo "[OK] dnscrypt-proxy IPv4 DNS is working"
 
 # ------------------------------------------------------------
 # 5. Pi-hole IPv4 DNS must be working
@@ -125,33 +157,16 @@ echo "[OK] dnscrypt-proxy IPv4 DNS is working"
 
 echo
 echo "[CHECK 5] Testing Pi-hole IPv4 DNS..."
-echo "Server: ${LOCAL_IPV4}:${PIHOLE_DNS_PORT}"
-echo "Domain: ${DNS_TEST_DOMAIN} (A)"
 
-if ! /usr/bin/dig 
-    +time=1 
-    +tries=1 
-    @"${LOCAL_IPV4}" 
-    -p "${PIHOLE_DNS_PORT}" 
-    "${DNS_TEST_DOMAIN}" 
-    A 
-    >/dev/null 2>&1
-then
-    echo "[FAIL] Pi-hole IPv4 DNS query failed"
-    echo "[DEBUG] Running dig again with visible output..."
-
-    /usr/bin/dig \
-        +time=1 \
-        +tries=1 \
-        @"${LOCAL_IPV4}" \
-        -p "${PIHOLE_DNS_PORT}" \
-        "${DNS_TEST_DOMAIN}" \
-        A
+if ! check_dns \
+    "${LOCAL_IPV4}" \
+    "${PIHOLE_DNS_PORT}" \
+    "${DNS_TEST_DOMAIN}" \
+    "A" \
+    "Pi-hole IPv4 DNS"; then
 
     exit 1
 fi
-
-echo "[OK] Pi-hole IPv4 DNS is working"
 
 # ------------------------------------------------------------
 # 6. Pi-hole IPv6 DNS must be working
@@ -159,33 +174,16 @@ echo "[OK] Pi-hole IPv4 DNS is working"
 
 echo
 echo "[CHECK 6] Testing Pi-hole IPv6 DNS..."
-echo "Server: [${LOCAL_IPV6}]:${PIHOLE_DNS_PORT}"
-echo "Domain: ${DNS_TEST_DOMAIN} (AAAA)"
 
-if ! /usr/bin/dig 
-    +time=1 
-    +tries=1 
-    @"${LOCAL_IPV6}" 
-    -p "${PIHOLE_DNS_PORT}" 
-    "${DNS_TEST_DOMAIN}" 
-    AAAA 
-    >/dev/null 2>&1
-then
-    echo "[FAIL] Pi-hole IPv6 DNS query failed"
-    echo "[DEBUG] Running dig again with visible output..."
-
-    /usr/bin/dig \
-        +time=1 \
-        +tries=1 \
-        @"${LOCAL_IPV6}" \
-        -p "${PIHOLE_DNS_PORT}" \
-        "${DNS_TEST_DOMAIN}" \
-        AAAA
+if ! check_dns \
+    "${LOCAL_IPV6}" \
+    "${PIHOLE_DNS_PORT}" \
+    "${DNS_TEST_DOMAIN}" \
+    "AAAA" \
+    "Pi-hole IPv6 DNS"; then
 
     exit 1
 fi
-
-echo "[OK] Pi-hole IPv6 DNS is working"
 
 # ============================================================
 # All checks passed
